@@ -8,7 +8,6 @@
   "muxy": {
     "description": "Browse and manage Kubernetes pods, deployments, services and nodes with kubectl",
     "permissions": [
-      "panels:write",
       "commands:exec",
       "notifications:write",
       "tabs:write"
@@ -26,6 +25,12 @@
         "title": "Notify when pods start failing (kubectl current-context only)",
         "type": "bool",
         "defaultValue": true
+      },
+      {
+        "key": "kubeconfig",
+        "title": "Kubeconfig file (empty = kubectl default / KUBECONFIG)",
+        "type": "string",
+        "defaultValue": ""
       }
     ],
     "panels": [
@@ -78,7 +83,10 @@
       "categories": [
         "productivity"
       ],
-      "icon": "assets/icon.svg"
+      "icon": "assets/icon.svg",
+      "screenshots": [
+        "assets/screenshot.png"
+      ]
     }
   }
 }

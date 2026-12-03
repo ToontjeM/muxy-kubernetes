@@ -12,15 +12,20 @@ function isBad(pod) {
   });
 }
 
+function kubectl(args) {
+  const file = muxy.settings.get("kubeconfig");
+  return ["kubectl"].concat(file ? ["--kubeconfig", file] : [], args);
+}
+
 function refresh() {
   try {
-    const ctx = muxy.exec(["kubectl", "config", "current-context"], { timeoutMs: 10000 });
+    const ctx = muxy.exec(kubectl(["config", "current-context"]), { timeoutMs: 10000 });
     if (ctx.exitCode !== 0 || !ctx.stdout.trim()) {
       muxy.statusbar.set({ id: "health", text: "K8s" });
       previous = null;
       return;
     }
-    const result = muxy.exec(["kubectl", "get", "pods", "-A", "-o", "json", "--request-timeout=10s"], { timeoutMs: 30000 });
+    const result = muxy.exec(kubectl(["get", "pods", "-A", "-o", "json", "--request-timeout=10s"]), { timeoutMs: 30000 });
     if (result.exitCode !== 0) throw new Error((result.stderr || "kubectl failed").trim());
     const pods = JSON.parse(result.stdout).items || [];
     const bad = pods.filter(isBad);

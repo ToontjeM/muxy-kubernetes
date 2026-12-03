@@ -41,6 +41,8 @@
   </div>
   <div class="row">
     <select id="context" title="kubectl context"></select>
+    <button id="browse" title="Choose a kubeconfig file">Browse…</button>
+    <button id="resetConfig" title="Use the kubectl default kubeconfig" hidden>✕</button>
   </div>
   <div class="row">
     <select id="namespace" title="Namespace"></select>
@@ -60,6 +62,7 @@
   ];
   const ALL = "__all__";
   const busy = new Set();
+  let kubeconfig = "";
   const state = { context: load("context", ""), namespace: load("namespace", ALL), kind: load("kind", "pods"), filter: "" };
   let contexts = [];
   let namespaces = [];
@@ -79,7 +82,7 @@
 
   // Every kubectl call names its context explicitly, so no current-context is needed.
   function kubectlArgs(args, withNamespace) {
-    const out = ["kubectl", "--context", state.context, "--request-timeout=15s"];
+    const out = ["kubectl"].concat(kubeconfig ? ["--kubeconfig", kubeconfig] : [], ["--context", state.context, "--request-timeout=15s"]);
     if (withNamespace && state.namespace !== ALL) out.push("-n", state.namespace);
     return out.concat(args);
   }
@@ -90,7 +93,7 @@
     return result.stdout;
   }
   function terminalCommand(args, namespace) {
-    const parts = ["kubectl", "--context", shellQuote(state.context)];
+    const parts = ["kubectl"].concat(kubeconfig ? ["--kubeconfig", shellQuote(kubeconfig)] : [], ["--context", shellQuote(state.context)]);
     if (namespace) parts.push("-n", shellQuote(namespace));
     return parts.concat(args.map(a => /^[\w@%+=:,./-]+$/.test(a) ? a : shellQuote(a))).join(" ");
   }
@@ -316,11 +319,15 @@
     fillSelect(document.getElementById("namespace"), [[ALL, "All namespaces"], ...namespaces.map(n => [n, n])], state.namespace);
   }
 
+  function kubeconfigArgs() {
+    return kubeconfig ? ["--kubeconfig", kubeconfig] : [];
+  }
+
   async function loadContexts() {
-    const result = await muxy.exec(["kubectl", "config", "get-contexts", "-o", "name"], { timeoutMs: 15000 });
+    const result = await muxy.exec(["kubectl", ...kubeconfigArgs(), "config", "get-contexts", "-o", "name"], { timeoutMs: 15000 });
     contexts = result.exitCode === 0 ? result.stdout.split("\n").filter(Boolean).sort() : [];
     if (!contexts.includes(state.context)) {
-      const current = await muxy.exec(["kubectl", "config", "current-context"], { timeoutMs: 15000 });
+      const current = await muxy.exec(["kubectl", ...kubeconfigArgs(), "config", "current-context"], { timeoutMs: 15000 });
       state.context = current.exitCode === 0 && contexts.includes(current.stdout.trim()) ? current.stdout.trim() : (contexts[0] || "");
     }
     fillSelect(document.getElementById("context"), contexts.map(c => [c, c]), state.context);
@@ -334,6 +341,75 @@
   }
 
   document.getElementById("refresh").onclick = refresh;
+
+  function syncKubeconfigUi() {
+    const browse = document.getElementById("browse");
+    browse.title = kubeconfig ? "Kubeconfig: " + kubeconfig : "Choose a kubeconfig file";
+    browse.textContent = kubeconfig ? kubeconfig.split("/").pop() : "Browse…";
+    browse.style.maxWidth = "140px";
+    browse.style.overflow = "hidden";
+    browse.style.textOverflow = "ellipsis";
+    document.getElementById("resetConfig").hidden = !kubeconfig;
+  }
+
+  // Switch kubeconfig and reload contexts, namespaces and resources from it.
+  async function applyKubeconfig(path) {
+    kubeconfig = path;
+    await muxy.settings.set("kubeconfig", path);
+    syncKubeconfigUi();
+    state.context = "";
+    state.namespace = ALL;
+    save("namespace", ALL);
+    items = [];
+    showError("");
+    render();
+    await loadContexts();
+    await loadNamespaces();
+    await refresh();
+  }
+
+  // Native macOS file chooser, starting in ~/.kube. Returns "" when cancelled.
+  async function chooseFile() {
+    const script = [
+      "set loc to missing value",
+      'try', 'set loc to alias ((path to home folder as text) & ".kube:")', 'end try',
+      "try",
+      'if loc is missing value then',
+      'return POSIX path of (choose file with prompt "Choose a kubeconfig file" with invisibles)',
+      "else",
+      'return POSIX path of (choose file with prompt "Choose a kubeconfig file" default location loc with invisibles)',
+      "end if",
+      "on error number -128", 'return ""', "end try",
+    ];
+    const result = await muxy.exec(["osascript", ...script.flatMap(l => ["-e", l])], { timeoutMs: 600000 });
+    if (result.exitCode !== 0) throw new Error((result.stderr || "file chooser failed").trim());
+    return result.stdout.trim();
+  }
+
+  document.getElementById("browse").onclick = async () => {
+    let path;
+    try {
+      path = await chooseFile();
+    } catch (error) {
+      // Chooser unavailable (or not allowed): fall back to typing the path.
+      path = await muxy.dialog.prompt({ title: "Kubeconfig path", placeholder: "~/.kube/config", message: error.message });
+      if (path) {
+        path = path.trim();
+        if (path === "~" || path.startsWith("~/")) {
+          const home = await muxy.exec({ shell: 'printf %s "$HOME"' }, { timeoutMs: 5000 });
+          path = home.stdout + path.slice(1);
+        }
+      }
+    }
+    if (!path) return;
+    const check = await muxy.exec(["kubectl", "--kubeconfig", path, "config", "get-contexts", "-o", "name"], { timeoutMs: 15000 });
+    if (check.exitCode !== 0 || !check.stdout.trim()) {
+      showError(path + " is not a usable kubeconfig: " + ((check.stderr || "no contexts found").trim()));
+      return;
+    }
+    await applyKubeconfig(path);
+  };
+  document.getElementById("resetConfig").onclick = () => applyKubeconfig("");
   document.getElementById("context").onchange = async (e) => {
     state.context = e.target.value;
     save("context", state.context);
@@ -356,6 +432,8 @@
   (async () => {
     renderTabs();
     syncNamespaceVisibility();
+    kubeconfig = String((await muxy.settings.get("kubeconfig")) || "");
+    syncKubeconfigUi();
     await loadContexts();
     await loadNamespaces();
     await refresh();
