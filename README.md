@@ -1,0 +1,24 @@
+# Kubernetes for Muxy
+
+A Muxy extension that browses and manages Kubernetes resources through `kubectl`.
+
+- Pick any kubectl **context** and **namespace** (or all namespaces); every call passes `--context` explicitly, so no current-context is required
+- Tabs for Pods, Deployments, StatefulSets, Services and Nodes, with a filter box
+- Pods: status (CrashLoopBackOff, ImagePullBackOff, ...), ready count, restarts, age; Logs, Shell, Describe, YAML, Delete
+- Deployments / StatefulSets: Logs, Restart, scale +1 / −1, Describe, YAML
+- Services: Port-forward, Describe, YAML
+- Nodes: Cordon / Uncordon, Describe, YAML
+- Logs, Shell, Describe, YAML and Port-forward open in a terminal tab; Delete, Restart, Scale and Cordon run in the background after a confirmation
+- Status bar shows the number of failing pods in the kubectl current-context, with a notification when a pod starts failing
+
+Requires `kubectl` on your `PATH`.
+
+## Install
+
+In Muxy, open Settings → Extensions, choose Load Unpacked, and pick this folder.
+
+## Credits
+
+The Kubernetes logo (`assets/icon.svg`) is the official logo from the
+[Kubernetes project](https://github.com/kubernetes/kubernetes/tree/master/logo),
+a trademark of The Linux Foundation.
