@@ -345,7 +345,7 @@
   function syncKubeconfigUi() {
     const browse = document.getElementById("browse");
     browse.title = kubeconfig ? "Kubeconfig: " + kubeconfig : "Choose a kubeconfig file";
-    browse.textContent = kubeconfig ? kubeconfig.split("/").pop() : "Browse…";
+    browse.textContent = kubeconfig ? baseName(kubeconfig) : "Browse…";
     browse.style.maxWidth = "140px";
     browse.style.overflow = "hidden";
     browse.style.textOverflow = "ellipsis";
@@ -368,22 +368,79 @@
     await refresh();
   }
 
-  // Native macOS file chooser, starting in ~/.kube. Returns "" when cancelled.
+  // ---- Cross-platform kubeconfig chooser (macOS, Windows, Linux) ----
+  let isWindows = false;
+  async function detectPlatform() {
+    try { isWindows = /^win/i.test(String((await muxy.app.info()).platform)); } catch (e) {}
+  }
+  const SEP = () => (isWindows ? "\\" : "/");
+  const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
+  const joinPath = (dir, name) => dir.replace(/[\\/]+$/, "") + SEP() + name;
+
+  async function homeDir() {
+    await detectPlatform();
+    const r = isWindows
+      ? await muxy.exec(["cmd", "/c", "echo %USERPROFILE%"], { timeoutMs: 5000 })
+      : await muxy.exec({ shell: 'printf %s "$HOME"' }, { timeoutMs: 5000 });
+    return r.exitCode === 0 ? r.stdout.trim() : "";
+  }
+
+  // Entries of dir as { name, isDir }; null when unreadable.
+  async function listDir(dir) {
+    await detectPlatform();
+    if (isWindows) {
+      const run = (flag) => muxy.exec(["cmd", "/c", "dir", "/b", flag, dir], { timeoutMs: 10000 });
+      const [d, f] = await Promise.all([run("/ad"), run("/a-d")]);
+      if (d.exitCode !== 0 && f.exitCode !== 0) return null;
+      const lines = (r) => (r.exitCode === 0 ? r.stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean) : []);
+      return [...lines(d).map(name => ({ name, isDir: true })), ...lines(f).map(name => ({ name, isDir: false }))];
+    }
+    const r = await muxy.exec(["ls", "-1Ap", dir], { timeoutMs: 10000 });
+    if (r.exitCode !== 0) return null;
+    return r.stdout.split(/\r?\n/).filter(Boolean).map(l => l.endsWith("/") ? { name: l.slice(0, -1), isDir: true } : { name: l, isDir: false });
+  }
+
+  const parentDir = (dir) => {
+    const trimmed = dir.replace(/[\\/]+$/, "");
+    const i = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+    if (i < 0) return dir;
+    if (i === 0) return "/";
+    if (/^[A-Za-z]:$/.test(trimmed.slice(0, i))) return trimmed.slice(0, i) + "\\";
+    return trimmed.slice(0, i);
+  };
+
+  // In-panel browser (no OS dialog, same on macOS, Windows and Linux), starting in ~/.kube.
+  // Folders open inside the list; "Use system file dialog…" is an optional fallback.
+  // Returns "" when cancelled.
   async function chooseFile() {
-    const script = [
-      "set loc to missing value",
-      'try', 'set loc to alias ((path to home folder as text) & ".kube:")', 'end try',
-      "try",
-      'if loc is missing value then',
-      'return POSIX path of (choose file with prompt "Choose a kubeconfig file" with invisibles)',
-      "else",
-      'return POSIX path of (choose file with prompt "Choose a kubeconfig file" default location loc with invisibles)',
-      "end if",
-      "on error number -128", 'return ""', "end try",
-    ];
-    const result = await muxy.exec(["osascript", ...script.flatMap(l => ["-e", l])], { timeoutMs: 600000 });
-    if (result.exitCode !== 0) throw new Error((result.stderr || "file chooser failed").trim());
-    return result.stdout.trim();
+    const home = await homeDir();
+    let dir = home ? joinPath(home, ".kube") : "";
+    if (dir && !(await listDir(dir))) dir = home;
+    if (!dir) dir = (await muxy.dialog.pickFolder({ title: "Choose the folder that holds your kubeconfig" })) || "";
+    while (dir) {
+      const entries = await listDir(dir);
+      if (!entries) {
+        await muxy.dialog.alert({ title: "Can't read folder", message: dir });
+        dir = parentDir(dir);
+        continue;
+      }
+      entries.sort((x, y) => (y.isDir - x.isDir) || (x.name === "config" ? -1 : y.name === "config" ? 1 : x.name.localeCompare(y.name)));
+      const items = [{ id: "up", title: "..", subtitle: "Up to " + parentDir(dir) }];
+      entries.forEach(e => items.push({ id: (e.isDir ? "d:" : "f:") + e.name, title: e.isDir ? e.name + SEP() : e.name, subtitle: e.isDir ? "Folder" : "File" }));
+      items.push({ id: "sys", title: "Use system file dialog…", subtitle: "Pick a folder with the OS dialog" });
+      const picked = await muxy.modal.open({ placeholder: dir, items });
+      if (!picked) return "";
+      if (picked.id === "up") dir = parentDir(dir);
+      else if (picked.id === "sys") dir = (await muxy.dialog.pickFolder({ title: "Choose a folder", default: dir })) || dir;
+      else if (picked.id.startsWith("d:")) dir = joinPath(dir, picked.id.slice(2));
+      else return joinPath(dir, picked.id.slice(2));
+    }
+    return "";
+  }
+
+  async function expandHome(path) {
+    if (path === "~" || path.startsWith("~/") || path.startsWith("~\\")) return (await homeDir()) + path.slice(1);
+    return path;
   }
 
   document.getElementById("browse").onclick = async () => {
@@ -393,13 +450,7 @@
     } catch (error) {
       // Chooser unavailable (or not allowed): fall back to typing the path.
       path = await muxy.dialog.prompt({ title: "Kubeconfig path", placeholder: "~/.kube/config", message: error.message });
-      if (path) {
-        path = path.trim();
-        if (path === "~" || path.startsWith("~/")) {
-          const home = await muxy.exec({ shell: 'printf %s "$HOME"' }, { timeoutMs: 5000 });
-          path = home.stdout + path.slice(1);
-        }
-      }
+      if (path) path = await expandHome(path.trim());
     }
     if (!path) return;
     const check = await muxy.exec(["kubectl", "--kubeconfig", path, "config", "get-contexts", "-o", "name"], { timeoutMs: 15000 });

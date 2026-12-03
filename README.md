@@ -3,7 +3,7 @@
 A Muxy extension that browses and manages Kubernetes resources through `kubectl`.
 
 - Pick any kubectl **context** and **namespace** (or all namespaces); every call passes `--context` explicitly, so no current-context is required
-- **Browse…** opens a file chooser (starting in `~/.kube`) to switch to another kubeconfig; ✕ goes back to the kubectl default. The choice is the `kubeconfig` setting, so the status bar uses it too and you can also edit it in Settings → Extensions
+- **Browse…** opens an in-panel file browser (starting in `~/.kube`, same on macOS, Windows and Linux; no OS dialog unless you choose "Use system file dialog…"), to switch to another kubeconfig; ✕ goes back to the kubectl default. The choice is the `kubeconfig` setting, so the status bar uses it too and you can also edit it in Settings → Extensions
 - Tabs for Pods, Deployments, StatefulSets, Services and Nodes, with a filter box
 - Pods: status (CrashLoopBackOff, ImagePullBackOff, ...), ready count, restarts, age; Logs, Shell, Describe, YAML, Delete
 - Deployments / StatefulSets: Logs, Restart, scale +1 / −1, Describe, YAML

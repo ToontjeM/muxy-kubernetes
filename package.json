@@ -10,6 +10,7 @@
     "permissions": [
       "commands:exec",
       "notifications:write",
+      "panels:write",
       "tabs:write"
     ],
     "background": "scripts/background.js",
