@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/muxy-app/muxy/main/docs/extensions/schema/manifest.schema.json",
   "name": "kubernetes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "build": "mkdir -p dist && cp -r package.json panel.html scripts assets dist/"
   },
@@ -32,6 +32,12 @@
         "title": "Kubeconfig file (empty = kubectl default / KUBECONFIG)",
         "type": "string",
         "defaultValue": ""
+      },
+      {
+        "key": "debugLogging",
+        "title": "Debug logging (log every repeated error)",
+        "type": "bool",
+        "defaultValue": false
       }
     ],
     "panels": [
@@ -56,16 +62,6 @@
           "panel": "cluster"
         },
         "defaultShortcut": "ctrl+opt+k"
-      }
-    ],
-    "topbarItems": [
-      {
-        "id": "cluster",
-        "icon": {
-          "svg": "assets/icon.svg"
-        },
-        "command": "toggle",
-        "tooltip": "Kubernetes"
       }
     ],
     "statusBarItems": [

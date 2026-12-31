@@ -2,6 +2,15 @@
 // in the status bar. Notifies when a pod starts failing.
 let previous = null;
 
+// Log an error once; repeat it only when it changes, unless "Debug logging" is on.
+let lastError = null;
+function logError(error) {
+  const message = String(error);
+  if (message === lastError && muxy.settings.get("debugLogging") !== true) return;
+  lastError = message;
+  console.error(message);
+}
+
 function isBad(pod) {
   const phase = pod.status && pod.status.phase;
   if (phase === "Failed") return true;
@@ -22,6 +31,7 @@ function refresh() {
     const ctx = muxy.exec(kubectl(["config", "current-context"]), { timeoutMs: 10000 });
     if (ctx.exitCode !== 0 || !ctx.stdout.trim()) {
       muxy.statusbar.set({ id: "health", text: "K8s" });
+      lastError = null;
       previous = null;
       return;
     }
@@ -39,7 +49,7 @@ function refresh() {
     previous = keys;
   } catch (error) {
     muxy.statusbar.set({ id: "health", text: "K8s ?" });
-    console.error(String(error));
+    logError(error);
   }
 }
 
